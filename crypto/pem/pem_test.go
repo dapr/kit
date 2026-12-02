@@ -14,14 +14,19 @@ limitations under the License.
 package pem
 
 import (
+	"bytes"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEncodePrivateKey(t *testing.T) {
@@ -134,5 +139,124 @@ func keysEqual(t *testing.T, original any, decoded crypto.Signer) bool {
 	default:
 		t.Errorf("unknown key type %T", original)
 		return false
+	}
+}
+
+func TestDecodePEMCertificates(t *testing.T) {
+	genCert := func(t *testing.T, cn string) (*x509.Certificate, []byte, []byte) {
+		t.Helper()
+
+		_, key, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatalf("failed to generate key: %v", err)
+		}
+
+		tmpl := &x509.Certificate{
+			SerialNumber:          big.NewInt(1),
+			Subject:               pkix.Name{CommonName: cn},
+			NotBefore:             time.Now().Add(-time.Minute),
+			NotAfter:              time.Now().Add(time.Hour),
+			IsCA:                  true,
+			BasicConstraintsValid: true,
+		}
+
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, key.Public(), key)
+		if err != nil {
+			t.Fatalf("failed to create certificate: %v", err)
+		}
+
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatalf("failed to parse certificate: %v", err)
+		}
+
+		certPEM, err := EncodeX509(cert)
+		if err != nil {
+			t.Fatalf("failed to encode certificate: %v", err)
+		}
+
+		keyPEM, err := EncodePrivateKey(key)
+		if err != nil {
+			t.Fatalf("failed to encode key: %v", err)
+		}
+
+		return cert, certPEM, keyPEM
+	}
+
+	cert1, cert1PEM, key1PEM := genCert(t, "root1")
+	cert2, cert2PEM, _ := genCert(t, "root2")
+
+	join := func(blocks ...[]byte) []byte {
+		return bytes.Join(blocks, nil)
+	}
+
+	tests := []struct {
+		name    string
+		input   []byte
+		want    []*x509.Certificate
+		wantErr bool
+	}{
+		{
+			name:  "single certificate",
+			input: cert1PEM,
+			want:  []*x509.Certificate{cert1},
+		},
+		{
+			name:  "multiple certificates",
+			input: join(cert1PEM, cert2PEM),
+			want:  []*x509.Certificate{cert1, cert2},
+		},
+		{
+			name:  "non-certificate block before certificate",
+			input: join(key1PEM, cert1PEM),
+			want:  []*x509.Certificate{cert1},
+		},
+		{
+			name:  "non-certificate block between certificates",
+			input: join(cert1PEM, key1PEM, cert2PEM),
+			want:  []*x509.Certificate{cert1, cert2},
+		},
+		{
+			name:  "non-certificate block after certificates",
+			input: join(cert1PEM, cert2PEM, key1PEM),
+			want:  []*x509.Certificate{cert1, cert2},
+		},
+		{
+			name:    "only non-certificate block",
+			input:   key1PEM,
+			wantErr: true,
+		},
+		{
+			name:    "not PEM",
+			input:   []byte("not a pem"),
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := DecodePEMCertificates(tt.input)
+			if tt.wantErr {
+				if err == nil {
+					t.Fatal("expected error, got nil")
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+
+			if len(got) != len(tt.want) {
+				t.Fatalf("expected %d certificates, got %d", len(tt.want), len(got))
+			}
+
+			for i := range tt.want {
+				if !got[i].Equal(tt.want[i]) {
+					t.Fatalf("certificate %d: expected subject %q, got %q", i, tt.want[i].Subject, got[i].Subject)
+				}
+			}
+		})
 	}
 }
