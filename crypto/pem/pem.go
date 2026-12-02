@@ -81,7 +81,8 @@ func decodeCertificatePEM(crtb []byte) (*x509.Certificate, []byte, error) {
 	}
 
 	if block.Type != "CERTIFICATE" {
-		return nil, nil, nil
+		// Skip this block, but keep decoding the rest of the input.
+		return nil, crtb, nil
 	}
 
 	c, err := x509.ParseCertificate(block.Bytes)
