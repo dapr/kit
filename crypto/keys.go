@@ -91,7 +91,7 @@ func parseKey(raw []byte, contentType string) (jwk.Key, error) {
 	switch {
 	case raw[0] == '{' && l != 16 && l != 24 && l != 32: // Assume it's a JWK unless the length is 16, 24, or 32 bytes
 		return jwk.ParseKey(raw)
-	case len(raw) > 10 && string(raw[0:5]) == ("-----"): // Assume it's something PEM-encoded
+	case len(raw) > 10 && string(raw[0:5]) == "-----": // Assume it's something PEM-encoded
 		return jwk.ParseKey(raw, jwk.WithPEM(true))
 	default: // Assume a symmetric key
 		return parseSymmetricKey(raw)

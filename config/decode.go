@@ -63,7 +63,7 @@ func decodeString(f reflect.Type, t reflect.Type, data any) (any, error) {
 		return fmt.Sprintf("%v", data), nil
 	}
 
-	if f.Kind() == reflect.Ptr {
+	if f.Kind() == reflect.Pointer {
 		f = f.Elem()
 		data = reflect.ValueOf(data).Elem().Interface()
 	}
@@ -93,7 +93,7 @@ func decodeString(f reflect.Type, t reflect.Type, data any) (any, error) {
 	if decoder != nil {
 		err := decoder.DecodeString(dataString)
 		if err != nil {
-			if t.Kind() == reflect.Ptr {
+			if t.Kind() == reflect.Pointer {
 				t = t.Elem()
 			}
 

@@ -429,7 +429,7 @@ func readHeader(in *io.Reader) (manifest []byte, mac []byte, err error) {
 	if n > lastNewline {
 		// We need to copy the data because the buffer will be given back
 		extraBytes := make([]byte, n-lastNewline)
-		copy(extraBytes, (*buf)[(lastNewline):n])
+		copy(extraBytes, (*buf)[lastNewline:n])
 		*in = io.MultiReader(bytes.NewReader(extraBytes), *in)
 	}
 

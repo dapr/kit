@@ -41,7 +41,7 @@ const renewalDivisor = 2
 // containing both X.509 certificates and JWT tokens (base and per-audience).
 type SVIDResponse struct {
 	X509Certificates []*x509.Certificate
-	JWT              *string //nolint:gosec
+	JWT              *string
 	PerAudienceJWT   map[string]string
 }
 
