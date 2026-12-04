@@ -101,7 +101,8 @@ var BufPool = sync.Pool{
 
 // Encrypt a document using the `dapr.io/enc/v1` scheme.
 // The plaintext is read from the `in` stream and written to the returned stream.
-func Encrypt(in io.Reader, opts EncryptOptions) (io.Reader, error) {
+// A caller that stops before reading the returned stream to the end (EOF or an error) must close it, or the goroutine that produces the data stays blocked.
+func Encrypt(in io.Reader, opts EncryptOptions) (io.ReadCloser, error) {
 	// Validate the request options
 	if in == nil {
 		return nil, errors.New("in stream is nil")
@@ -139,8 +140,8 @@ func Encrypt(in io.Reader, opts EncryptOptions) (io.Reader, error) {
 	}
 
 	// Wrap the file key
-	// Note: we're skipping the nonce and ignoring the tag parameter at the moment because none of the supported ciphers use them
-	wrappedFileKey, _, err := opts.WrapKeyFn(fk.GetFileKey(), string(keyWrapAlgorithm), opts.KeyName, nil)
+	// Note: we're ignoring the tag parameter at the moment because none of the supported ciphers use it
+	wrappedFileKey, _, err := opts.WrapKeyFn(fk.GetFileKey(), string(keyWrapAlgorithm), opts.KeyName, keyWrapAlgorithm.nonce())
 	if err != nil {
 		return nil, fmt.Errorf("failed to wrap the file key: %w", err)
 	}
@@ -188,7 +189,8 @@ func Encrypt(in io.Reader, opts EncryptOptions) (io.Reader, error) {
 
 // Decrypt a document using the `dapr.io/enc/v1` scheme
 // The ciphertext is read from the `in` stream and written to the returned stream
-func Decrypt(in io.Reader, opts DecryptOptions) (io.Reader, error) {
+// A caller that stops before reading the returned stream to the end (EOF or an error) must close it, or the goroutine that produces the data stays blocked.
+func Decrypt(in io.Reader, opts DecryptOptions) (io.ReadCloser, error) {
 	// Validate the request options
 	if in == nil {
 		return nil, errors.New("in stream is nil")
@@ -223,8 +225,8 @@ func Decrypt(in io.Reader, opts DecryptOptions) (io.Reader, error) {
 	}
 
 	// Unwrap the file key
-	// Note: we're skipping the nonce and tag parameters at the moment because none of the supported ciphers use them
-	fileKeyBytes, _ := opts.UnwrapKeyFn(manifestObj.WFK, string(manifestObj.KeyWrappingAlgorithm), keyName, nil, nil)
+	// Note: we're skipping the tag parameter at the moment because none of the supported ciphers use it
+	fileKeyBytes, _ := opts.UnwrapKeyFn(manifestObj.WFK, string(manifestObj.KeyWrappingAlgorithm), keyName, manifestObj.KeyWrappingAlgorithm.nonce(), nil)
 	if len(fileKeyBytes) != 32 {
 		// This is where things get a bit tricky.
 		// If the UnwrapKeyFn returned an error, we want to ignore that for now, and instead continue validating the MAC using an empty fileKey (which will fail).
@@ -427,7 +429,7 @@ func readHeader(in *io.Reader) (manifest []byte, mac []byte, err error) {
 	if n > lastNewline {
 		// We need to copy the data because the buffer will be given back
 		extraBytes := make([]byte, n-lastNewline)
-		copy(extraBytes, (*buf)[(lastNewline):n])
+		copy(extraBytes, (*buf)[lastNewline:n])
 		*in = io.MultiReader(bytes.NewReader(extraBytes), *in)
 	}
 

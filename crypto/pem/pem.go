@@ -16,9 +16,6 @@ package pem
 import (
 	"bytes"
 	"crypto"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -89,8 +86,8 @@ func decodeCertificatePEM(crtb []byte) (*x509.Certificate, []byte, error) {
 	return c, crtb, err
 }
 
-// DecodePEMPrivateKey takes a key PEM byte array and returns an object that
-// represents either an RSA or EC private key.
+// DecodePEMPrivateKey takes a key PEM byte array and returns the private key
+// as a crypto.Signer.
 func DecodePEMPrivateKey(key []byte) (crypto.Signer, error) {
 	block, _ := pem.Decode(key)
 	if block == nil {
@@ -108,34 +105,26 @@ func DecodePEMPrivateKey(key []byte) (crypto.Signer, error) {
 			return nil, err
 		}
 
-		return key.(crypto.Signer), nil
+		signer, ok := key.(crypto.Signer)
+		if !ok {
+			return nil, fmt.Errorf("unsupported private key type %T: not a signing key", key)
+		}
+
+		return signer, nil
 	default:
 		return nil, fmt.Errorf("unsupported block type %s", block.Type)
 	}
 }
 
-// EncodePrivateKey will encode a private key into PEM format.
+// EncodePrivateKey will encode a private key into PKCS#8 PEM format.
 func EncodePrivateKey(key any) ([]byte, error) {
-	var (
-		keyBytes  []byte
-		err       error
-		blockType string
-	)
-
-	switch key := key.(type) {
-	case *ecdsa.PrivateKey, ed25519.PrivateKey, *rsa.PrivateKey:
-		keyBytes, err = x509.MarshalPKCS8PrivateKey(key)
-		if err != nil {
-			return nil, err
-		}
-
-		blockType = "PRIVATE KEY"
-	default:
-		return nil, fmt.Errorf("unsupported key type %T", key)
+	keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return nil, err
 	}
 
 	return pem.EncodeToMemory(&pem.Block{
-		Type: blockType, Bytes: keyBytes,
+		Type: "PRIVATE KEY", Bytes: keyBytes,
 	}), nil
 }
 
@@ -188,16 +177,12 @@ func EncodeX509Chain(certs []*x509.Certificate) ([]byte, error) {
 // Returns true if the keys are the same, false if they differ or an error if
 // the key type of `a` cannot be determined.
 func PublicKeysEqual(a, b crypto.PublicKey) (bool, error) {
-	switch pub := a.(type) {
-	case *rsa.PublicKey:
-		return pub.Equal(b), nil
-	case *ecdsa.PublicKey:
-		return pub.Equal(b), nil
-	case ed25519.PublicKey:
-		return pub.Equal(b), nil
-	default:
+	pub, ok := a.(interface{ Equal(x crypto.PublicKey) bool })
+	if !ok {
 		return false, fmt.Errorf("unrecognised public key type: %T", a)
 	}
+
+	return pub.Equal(b), nil
 }
 
 // GetPEM loads a PEM-encoded file (certificate or key).

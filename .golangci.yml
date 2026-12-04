@@ -28,6 +28,7 @@ linters:
     - errorlint
     - exhaustive
     - exhaustruct
+    - exhaustruct_v5
     - fatcontext
     - forcetypeassert
     - funlen
@@ -204,6 +205,11 @@ linters:
       - common-false-positives
       - legacy
       - std-error-handling
+    rules:
+      # Repeated literals are normal in table tests.
+      - path: _test\.go
+        linters:
+          - goconst
     paths:
       - ^pkg.*client.*clientset.*versioned.*
       - ^pkg.*client.*informers.*externalversions.*

@@ -112,7 +112,7 @@ WRAP:
 
 	// Find the first applicable month.
 	// If it's this month, then do nothing.
-	for 1<<uint(t.Month())&s.Month == 0 { //nolint:gosec
+	for 1<<uint(t.Month())&s.Month == 0 {
 		// If we have to add a month, reset the other parts to 0.
 		if !added {
 			added = true
@@ -155,7 +155,7 @@ WRAP:
 		}
 	}
 
-	for 1<<uint(t.Hour())&s.Hour == 0 { //nolint:gosec
+	for 1<<uint(t.Hour())&s.Hour == 0 {
 		if !added {
 			added = true
 			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), 0, 0, 0, loc)
@@ -168,7 +168,7 @@ WRAP:
 		}
 	}
 
-	for 1<<uint(t.Minute())&s.Minute == 0 { //nolint:gosec
+	for 1<<uint(t.Minute())&s.Minute == 0 {
 		if !added {
 			added = true
 			t = t.Truncate(time.Minute)
@@ -181,7 +181,7 @@ WRAP:
 		}
 	}
 
-	for 1<<uint(t.Second())&s.Second == 0 { //nolint:gosec
+	for 1<<uint(t.Second())&s.Second == 0 {
 		if !added {
 			added = true
 			t = t.Truncate(time.Second)
@@ -201,8 +201,8 @@ WRAP:
 // restrictions are satisfied by the given time.
 func dayMatches(s *SpecSchedule, t time.Time) bool {
 	var (
-		domMatch = 1<<uint(t.Day())&s.Dom > 0     //nolint:gosec
-		dowMatch = 1<<uint(t.Weekday())&s.Dow > 0 //nolint:gosec
+		domMatch = 1<<uint(t.Day())&s.Dom > 0
+		dowMatch = 1<<uint(t.Weekday())&s.Dow > 0
 	)
 	if s.Dom&starBit > 0 || s.Dow&starBit > 0 {
 		return domMatch && dowMatch

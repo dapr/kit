@@ -420,8 +420,8 @@ func TestWithFields(t *testing.T) {
 
 		assert.Equal(t, "🐶", o["msg"])
 		assert.Len(t, o["🤌"], 2)
-		assert.Equal(t, "👍", (o["🤌"].([]any))[0])
-		assert.Equal(t, "🚀", (o["🤌"].([]any))[1])
+		assert.Equal(t, "👍", o["🤌"].([]any)[0])
+		assert.Equal(t, "🚀", o["🤌"].([]any)[1])
 		assert.Empty(t, o["hello"])
 		assert.Empty(t, o["answer"])
 

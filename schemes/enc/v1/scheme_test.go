@@ -20,11 +20,16 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/stretchr/testify/require"
+
+	kitcrypto "github.com/dapr/kit/crypto"
 )
 
 var (
@@ -339,6 +344,59 @@ func TestScheme(t *testing.T) {
 
 		require.Equal(t, "fakekey", gotKeyName)
 		require.Equal(t, string(KeyAlgorithmRSAOAEP256), gotAlgorithm)
+	})
+
+	t.Run("CBC alias resolves to the NOPAD algorithm", func(t *testing.T) {
+		kek, err := jwk.Import(bytes.Repeat([]byte{1}, 16))
+		require.NoError(t, err)
+
+		// The scheme passes no IV, kit/crypto requires one for CBC
+		iv := make([]byte, 16)
+
+		var gotAlgorithm string
+
+		enc, err := Encrypt(
+			strings.NewReader("hello world"),
+			EncryptOptions{
+				WrapKeyFn: func(plaintextKey []byte, algorithm, keyName string, nonce []byte) ([]byte, []byte, error) {
+					gotAlgorithm = algorithm
+					return kitcrypto.EncryptSymmetric(plaintextKey, algorithm, kek, iv, nil)
+				},
+				KeyName:   keyName,
+				Algorithm: KeyAlgorithmAES128CBCAlias,
+			},
+		)
+		require.NoError(t, err)
+		require.Equal(t, string(KeyAlgorithmAES128CBC), gotAlgorithm)
+
+		encData, err := io.ReadAll(enc)
+		require.NoError(t, err)
+
+		lines := bytes.SplitN(encData, []byte{'\n'}, 3)
+		require.Len(t, lines, 3)
+
+		var manifest Manifest
+		require.NoError(t, json.Unmarshal(lines[1], &manifest))
+		require.Equal(t, KeyAlgorithmAES128CBC, manifest.KeyWrappingAlgorithm)
+		require.Equal(t, keyAlgorithmNumAES128CBC, manifest.KeyWrappingAlgorithm.ID())
+		require.Contains(t, string(lines[1]), `"kw":2`)
+		// No PKCS#7 padding block was added to the 32-byte file key
+		require.Len(t, manifest.WFK, 32)
+
+		dec, err := Decrypt(
+			bytes.NewReader(encData),
+			DecryptOptions{
+				UnwrapKeyFn: func(wrappedKey []byte, algorithm, keyName string, nonce, tag []byte) ([]byte, error) {
+					require.Equal(t, string(KeyAlgorithmAES128CBC), algorithm)
+					return kitcrypto.DecryptSymmetric(wrappedKey, algorithm, kek, iv, tag, nil)
+				},
+			},
+		)
+		require.NoError(t, err)
+
+		decData, err := io.ReadAll(dec)
+		require.NoError(t, err)
+		require.Equal(t, "hello world", string(decData))
 	})
 
 	t.Run("override key name in decryption", func(t *testing.T) {
@@ -791,6 +849,55 @@ func TestScheme(t *testing.T) {
 			require.ErrorContains(t, err, "option UnwrapKeyFn is required")
 			require.Nil(t, out)
 		})
+	})
+}
+
+func TestCloseBeforeEOF(t *testing.T) {
+	// Closing the returned stream before it is read to the end must stop the goroutine that processes the segments, which is otherwise blocked writing the next one
+	passthroughWrap := func(plaintextKey []byte, _, _ string, _ []byte) ([]byte, []byte, error) {
+		return plaintextKey, nil, nil
+	}
+	passthroughUnwrap := func(wrappedKey []byte, _, _ string, _, _ []byte) ([]byte, error) {
+		return wrappedKey, nil
+	}
+	// Counts the goroutines started by Encrypt and Decrypt. Other tests in this package leave some behind, so we compare with a baseline.
+	processing := func() int {
+		buf := make([]byte, 8<<20)
+		stacks := string(buf[:runtime.Stack(buf, true)])
+		// While the header is being written, the goroutine has not reached processSegments yet
+		return strings.Count(stacks, "enc/v1.processSegments(") + strings.Count(stacks, "enc/v1.writeOrClosePipe(")
+	}
+	message := bytes.Repeat([]byte{1, 2, 3, 4, 5, 6, 7, 8}, 64<<10) // 8 segments
+
+	enc, err := Encrypt(bytes.NewReader(message), EncryptOptions{WrapKeyFn: passthroughWrap, KeyName: "mykey", Algorithm: KeyAlgorithmAES})
+	require.NoError(t, err)
+
+	encData, err := io.ReadAll(enc)
+	require.NoError(t, err)
+
+	run := func(t *testing.T, baseline int, stream io.ReadCloser) {
+		t.Helper()
+
+		_, err := io.ReadFull(stream, make([]byte, 100))
+		require.NoError(t, err)
+		require.Greater(t, processing(), baseline)
+
+		require.NoError(t, stream.Close())
+		require.Eventually(t, func() bool { return processing() <= baseline }, 5*time.Second, 5*time.Millisecond)
+	}
+
+	t.Run("encrypt", func(t *testing.T) {
+		baseline := processing()
+		stream, err := Encrypt(bytes.NewReader(message), EncryptOptions{WrapKeyFn: passthroughWrap, KeyName: "mykey", Algorithm: KeyAlgorithmAES})
+		require.NoError(t, err)
+		run(t, baseline, stream)
+	})
+
+	t.Run("decrypt", func(t *testing.T) {
+		baseline := processing()
+		stream, err := Decrypt(bytes.NewReader(encData), DecryptOptions{UnwrapKeyFn: passthroughUnwrap})
+		require.NoError(t, err)
+		run(t, baseline, stream)
 	})
 }
 

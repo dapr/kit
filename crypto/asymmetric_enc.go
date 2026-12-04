@@ -17,8 +17,17 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"sync"
 
 	"github.com/lestrrat-go/jwx/v3/jwk"
+
+	"github.com/dapr/kit/logger"
+)
+
+var (
+	log = logger.NewLogger("dapr.kit.crypto")
+
+	warnRSA1_5Once sync.Once
 )
 
 // SupportedAsymmetricAlgorithms returns the list of supported asymmetric encryption algorithms.
@@ -32,6 +41,8 @@ func SupportedAsymmetricAlgorithms() []string {
 }
 
 // EncryptPublicKey encrypts a message using a public key and the specified algorithm.
+// RSA1_5 (PKCS#1 v1.5) is deprecated: it is kept for compatibility and logs a warning the first time it is used to encrypt.
+// RSA-OAEP uses SHA-1 and is kept for compatibility too: prefer RSA-OAEP-256 or stronger.
 // Note that "associatedData" is ignored if the cipher does not support labels/AAD.
 func EncryptPublicKey(plaintext []byte, algorithm string, key jwk.Key, associatedData []byte) (ciphertext []byte, err error) {
 	// Ensure we are using a public key
@@ -42,6 +53,10 @@ func EncryptPublicKey(plaintext []byte, algorithm string, key jwk.Key, associate
 
 	switch algorithm {
 	case Algorithm_RSA1_5:
+		warnRSA1_5Once.Do(func() {
+			log.Warn("Algorithm RSA1_5 (RSA PKCS#1 v1.5 encryption) is deprecated and will be removed in a future release: use RSA-OAEP-256 instead")
+		})
+
 		return encryptPublicKeyRSAPKCS1v15(plaintext, key)
 
 	case Algorithm_RSA_OAEP:

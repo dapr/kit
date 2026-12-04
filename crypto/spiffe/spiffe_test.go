@@ -18,6 +18,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rsa"
 	"crypto/x509"
 	"errors"
@@ -141,15 +142,38 @@ func Test_fetchIdentity_keyAlgorithm(t *testing.T) {
 	rsaAlg := KeyAlgorithmRSA
 	edAlg := KeyAlgorithmEd25519
 	ecdsaAlg := KeyAlgorithmECDSA
+	ecdsaP384Alg := KeyAlgorithmECDSAP384
+	rsa3072Alg := KeyAlgorithmRSA3072
+	rsa4096Alg := KeyAlgorithmRSA4096
+	mldsa65Alg := KeyAlgorithmMLDSA65
+	mldsa87Alg := KeyAlgorithmMLDSA87
+
+	assertMLDSA := func(params mldsa.Parameters) func(t *testing.T, key any) {
+		return func(t *testing.T, key any) {
+			mldsaKey, ok := key.(*mldsa.PrivateKey)
+			require.True(t, ok, "expected *mldsa.PrivateKey, got %T", key)
+			assert.Equal(t, params, mldsaKey.PublicKey().Parameters())
+		}
+	}
+
+	assertRSA := func(bits int) func(t *testing.T, key any) {
+		return func(t *testing.T, key any) {
+			rsaKey, ok := key.(*rsa.PrivateKey)
+			require.True(t, ok, "expected *rsa.PrivateKey, got %T", key)
+			assert.Equal(t, bits, rsaKey.N.BitLen())
+		}
+	}
 
 	tests := map[string]struct {
 		alg    *KeyAlgorithm
 		assert func(t *testing.T, key any)
 	}{
-		"nil defaults to Ed25519": {
+		"nil defaults to ECDSA P-384": {
 			alg: nil,
 			assert: func(t *testing.T, key any) {
-				assert.IsType(t, ed25519.PrivateKey{}, key)
+				ecKey, ok := key.(*ecdsa.PrivateKey)
+				require.True(t, ok, "expected *ecdsa.PrivateKey, got %T", key)
+				assert.Equal(t, elliptic.P384(), ecKey.Curve)
 			},
 		},
 		"explicit Ed25519": {
@@ -174,6 +198,18 @@ func Test_fetchIdentity_keyAlgorithm(t *testing.T) {
 				assert.Equal(t, elliptic.P256(), ecKey.Curve)
 			},
 		},
+		"ECDSA P-384 generates an ECDSA P-384 private key": {
+			alg: &ecdsaP384Alg,
+			assert: func(t *testing.T, key any) {
+				ecKey, ok := key.(*ecdsa.PrivateKey)
+				require.True(t, ok, "expected *ecdsa.PrivateKey, got %T", key)
+				assert.Equal(t, elliptic.P384(), ecKey.Curve)
+			},
+		},
+		"RSA 3072 generates an RSA 3072 private key":   {alg: &rsa3072Alg, assert: assertRSA(3072)},
+		"RSA 4096 generates an RSA 4096 private key":   {alg: &rsa4096Alg, assert: assertRSA(4096)},
+		"ML-DSA-65 generates an ML-DSA-65 private key": {alg: &mldsa65Alg, assert: assertMLDSA(mldsa.MLDSA65())},
+		"ML-DSA-87 generates an ML-DSA-87 private key": {alg: &mldsa87Alg, assert: assertMLDSA(mldsa.MLDSA87())},
 	}
 
 	for name, tc := range tests {
