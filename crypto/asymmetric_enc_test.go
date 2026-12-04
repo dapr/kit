@@ -14,6 +14,10 @@ limitations under the License.
 package crypto
 
 import (
+	"bytes"
+	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -40,6 +44,27 @@ func TestEncryptionRSAPKCS1v15(t *testing.T) {
 		require.NotNil(t, plaintext)
 		require.Equal(t, message, string(plaintext))
 	})
+}
+
+func TestEncryptionRSAPKCS1v15DeprecationWarning(t *testing.T) {
+	key, err := ParseKey([]byte(privateKeyRSAPKCS8), "application/x-pem-file")
+	require.NoError(t, err)
+
+	var buf bytes.Buffer
+
+	log.SetOutput(&buf)
+	t.Cleanup(func() { log.SetOutput(os.Stdout) })
+
+	warnRSA1_5Once = sync.Once{}
+
+	for range 3 {
+		_, err = EncryptPublicKey([]byte("hello"), Algorithm_RSA1_5, key, nil)
+		require.NoError(t, err)
+		_, err = EncryptPublicKey([]byte("hello"), Algorithm_RSA_OAEP_256, key, nil)
+		require.NoError(t, err)
+	}
+
+	require.Equal(t, 1, strings.Count(buf.String(), "RSA1_5 (RSA PKCS#1 v1.5 encryption) is deprecated"))
 }
 
 func TestEncryptionRSAOAEP(t *testing.T) {

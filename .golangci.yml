@@ -28,6 +28,7 @@ linters:
     - errorlint
     - exhaustive
     - exhaustruct
+    - exhaustruct_v5
     - fatcontext
     - forcetypeassert
     - funlen

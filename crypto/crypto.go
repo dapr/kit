@@ -15,15 +15,41 @@ package crypto
 
 import (
 	"crypto"
+	"slices"
 
+	"github.com/lestrrat-go/jwx/v3/jwa"
 	"github.com/lestrrat-go/jwx/v3/jwk"
 )
 
+func init() {
+	// jwx v3 refuses to parse a JWK whose "alg" it does not know, so register
+	// the Dapr algorithm names that are not part of jwx (such as A256CBC, C20P
+	// and the KEM names).
+	for _, alg := range slices.Concat(
+		SupportedSymmetricAlgorithms(),
+		SupportedAsymmetricAlgorithms(),
+		SupportedSignatureAlgorithms(),
+		SupportedKEMAlgorithms(),
+	) {
+		_, err := jwa.KeyAlgorithmFrom(alg)
+		if err != nil {
+			jwa.RegisterKeyEncryptionAlgorithm(jwa.NewKeyEncryptionAlgorithm(alg))
+		}
+	}
+}
+
 // Encrypt a message using the given algorithm and key, supporting both symmetric and asymmetric ciphers.
 func Encrypt(plaintext []byte, algorithm string, key jwk.Key, nonce []byte, associatedData []byte) (ciphertext []byte, tag []byte, err error) {
+	// A KEM key works only with its own algorithm, and a KEM algorithm only with its own key
+	if IsKEMAlgorithm(algorithm) || KEMKeyAlgorithm(key) != "" {
+		ciphertext, err = encryptKEM(plaintext, algorithm, key, nonce, associatedData)
+		return ciphertext, nil, err
+	}
+
 	// Note that this includes all constants defined in consts.go, but some algorithms are not supported (yet)
 	switch algorithm {
 	case Algorithm_A128CBC, Algorithm_A192CBC, Algorithm_A256CBC,
+		Algorithm_A128CBC_NOPAD, Algorithm_A192CBC_NOPAD, Algorithm_A256CBC_NOPAD,
 		Algorithm_A128GCM, Algorithm_A192GCM, Algorithm_A256GCM,
 		Algorithm_A128CBC_HS256, Algorithm_A192CBC_HS384, Algorithm_A256CBC_HS512,
 		Algorithm_A128KW, Algorithm_A192KW, Algorithm_A256KW,
@@ -45,9 +71,14 @@ func Encrypt(plaintext []byte, algorithm string, key jwk.Key, nonce []byte, asso
 
 // Decrypt a message using the given algorithm and key, supporting both symmetric and asymmetric ciphers.
 func Decrypt(ciphertext []byte, algorithm string, key jwk.Key, nonce []byte, tag []byte, associatedData []byte) (plaintext []byte, err error) {
+	if IsKEMAlgorithm(algorithm) || KEMKeyAlgorithm(key) != "" {
+		return decryptKEM(ciphertext, algorithm, key, nonce, tag, associatedData)
+	}
+
 	// Note that this includes all constants defined in consts.go, but some algorithms are not supported (yet)
 	switch algorithm {
 	case Algorithm_A128CBC, Algorithm_A192CBC, Algorithm_A256CBC,
+		Algorithm_A128CBC_NOPAD, Algorithm_A192CBC_NOPAD, Algorithm_A256CBC_NOPAD,
 		Algorithm_A128GCM, Algorithm_A192GCM, Algorithm_A256GCM,
 		Algorithm_A128CBC_HS256, Algorithm_A192CBC_HS384, Algorithm_A256CBC_HS512,
 		Algorithm_A128KW, Algorithm_A192KW, Algorithm_A256KW,
