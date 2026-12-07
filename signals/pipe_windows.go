@@ -16,6 +16,7 @@ package signals
 import (
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os/user"
 	"strconv"
@@ -90,6 +91,15 @@ func SignalReload(pid int) error {
 	if err != nil {
 		return fmt.Errorf("failed to connect to reload pipe %s: %w", pipeName, err)
 	}
-	conn.Close()
+	defer conn.Close()
+
+	// Wait for the listener to accept the connection and close its end.
+	// A pipe listener drops a connection that the client closed before it was accepted, which would lose the reload.
+	if err = conn.SetReadDeadline(time.Now().Add(timeout)); err != nil {
+		return fmt.Errorf("failed to set a deadline on reload pipe %s: %w", pipeName, err)
+	}
+	if _, err = conn.Read(make([]byte, 1)); err != nil && !errors.Is(err, io.EOF) {
+		return fmt.Errorf("reload pipe %s did not acknowledge the reload: %w", pipeName, err)
+	}
 	return nil
 }
