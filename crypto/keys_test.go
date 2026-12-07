@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"slices"
 	"testing"
 
 	"github.com/lestrrat-go/jwx/v3/jwa"
@@ -31,6 +32,32 @@ func TestEmptyKey(t *testing.T) {
 	require.Error(t, err)
 	require.EqualError(t, err, "key is empty")
 	require.Nil(t, key)
+}
+
+func TestPEMKeysWithLeadingWhitespace(t *testing.T) {
+	// Without a content type, PEM is detected from the content. Leading whitespace must not turn a PEM file into a symmetric key holding the PEM text.
+	for name, raw := range map[string]string{
+		"RSA private PKCS#8": privateKeyRSAPKCS8,
+		"RSA public PKIX":    publicKeyRSAPKIX,
+		"Ed25519 private":    privateKeyEd25519PKCS8,
+		"P-256 public":       publicKeyP256PKIX,
+	} {
+		t.Run(name, func(t *testing.T) {
+			key, err := ParseKey([]byte("\n  \n"+raw), "")
+			require.NoError(t, err)
+			require.NotEqual(t, jwa.OctetSeq(), key.KeyType())
+		})
+	}
+
+	t.Run("raw symmetric key is unchanged", func(t *testing.T) {
+		raw := append([]byte(" \n"), make([]byte, 29)...)
+		key, err := ParseKey(raw, "")
+		require.NoError(t, err)
+
+		var exported []byte
+		require.NoError(t, jwk.Export(key, &exported))
+		require.Equal(t, raw, exported)
+	})
 }
 
 func TestSymmetricKeys(t *testing.T) {
@@ -315,4 +342,30 @@ func TestPublicKeysP256(t *testing.T) {
 	t.Run("PEM PKIX without content-type", testPublicKey([]byte(publicKeyP256PKIX), ""))
 	t.Run("JSON with content-type", testPublicKey([]byte(publicKeyP256JSON), "application/json"))
 	t.Run("JSON without content-type", testPublicKey([]byte(publicKeyP256JSON), ""))
+}
+
+// jwx v3 fails to parse a JWK with an "alg" it does not know.
+func TestJWKWithDaprAlgorithmNames(t *testing.T) {
+	for _, alg := range slices.Concat(
+		SupportedSymmetricAlgorithms(),
+		SupportedAsymmetricAlgorithms(),
+		SupportedSignatureAlgorithms(),
+		SupportedKEMAlgorithms(),
+	) {
+		t.Run(alg, func(t *testing.T) {
+			j, err := json.Marshal(map[string]any{"kty": "oct", "k": make([]byte, 32), "alg": alg})
+			require.NoError(t, err)
+
+			key, err := jwk.ParseKey(j)
+			require.NoError(t, err)
+
+			keyAlg, ok := key.Algorithm()
+			require.True(t, ok)
+			require.Equal(t, alg, keyAlg.String())
+
+			set, err := jwk.Parse([]byte(`{"keys":[` + string(j) + `]}`))
+			require.NoError(t, err)
+			require.Equal(t, 1, set.Len())
+		})
+	}
 }

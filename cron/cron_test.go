@@ -200,15 +200,15 @@ func TestAddWhileRunningWithDelay(t *testing.T) {
 
 	clock.Step(OneSecond * 5)
 
-	var calls int64
+	var calls atomic.Int64
 
-	cron.AddFunc("* * * * * *", func() { atomic.AddInt64(&calls, 1) })
+	cron.AddFunc("* * * * * *", func() { calls.Add(1) })
 
 	assert.Eventually(t, clock.HasWaiters, OneSecond, 10*time.Millisecond)
 	clock.Step(OneSecond)
 
 	assert.Eventually(t, func() bool {
-		return atomic.LoadInt64(&calls) == 1
+		return calls.Load() == 1
 	}, OneSecond, 10*time.Millisecond)
 }
 
@@ -664,9 +664,9 @@ func (*ZeroSchedule) Next(time.Time) time.Time {
 func TestJobWithZeroTimeDoesNotRun(t *testing.T) {
 	cron, clock := newWithSeconds()
 
-	var calls int64
+	var calls atomic.Int64
 
-	cron.AddFunc("* * * * * *", func() { atomic.AddInt64(&calls, 1) })
+	cron.AddFunc("* * * * * *", func() { calls.Add(1) })
 	cron.Schedule(new(ZeroSchedule), FuncJob(func() { t.Error("expected zero task will not run") }))
 
 	cron.Start()
@@ -675,7 +675,7 @@ func TestJobWithZeroTimeDoesNotRun(t *testing.T) {
 	assert.Eventually(t, clock.HasWaiters, OneSecond, 10*time.Millisecond)
 	clock.Step(OneSecond)
 	assert.Eventually(t, func() bool {
-		return atomic.LoadInt64(&calls) == 1
+		return calls.Load() == 1
 	}, OneSecond, 10*time.Millisecond)
 }
 

@@ -141,15 +141,15 @@ func TestApplyOptionsToLoggers(t *testing.T) {
 		assert.Equal(
 			t,
 			"dapr-app",
-			(l.(*daprLogger)).logger.Data[logFieldAppID])
+			l.(*daprLogger).logger.Data[logFieldAppID])
 		assert.Equal(
 			t,
 			toLogrusLevel(DebugLevel),
-			(l.(*daprLogger)).logger.Logger.GetLevel())
+			l.(*daprLogger).logger.Logger.GetLevel())
 		assert.Equal(
 			t,
 			"2006/01/02 15:04:05.000",
-			(l.(*daprLogger)).timestampFormat)
+			l.(*daprLogger).timestampFormat)
 	}
 }
 

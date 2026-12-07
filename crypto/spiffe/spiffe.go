@@ -15,12 +15,7 @@ package spiffe
 
 import (
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/ed25519"
-	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
 	"crypto/x509"
 	"errors"
 	"fmt"
@@ -38,40 +33,15 @@ import (
 	"github.com/dapr/kit/logger"
 )
 
-const (
-	// renewalDivisor represents the divisor for calculating renewal time.
-	// A value of 2 means renewal at 50% of the validity period.
-	renewalDivisor = 2
-
-	// rsaKeyBits is the size, in bits, of generated RSA workload keys.
-	rsaKeyBits = 2048
-)
-
-// KeyAlgorithm selects the algorithm used to generate the workload's
-// private key when requesting an SVID.
-type KeyAlgorithm int
-
-const (
-	// KeyAlgorithmEd25519 generates an Ed25519 private key. This is the
-	// default when no algorithm is specified.
-	KeyAlgorithmEd25519 KeyAlgorithm = iota
-
-	// KeyAlgorithmRSA generates an RSA private key. Used by workloads whose
-	// certificates are consumed by systems that do not accept Ed25519, such
-	// as the Kubernetes API server when calling admission webhooks.
-	KeyAlgorithmRSA
-
-	// KeyAlgorithmECDSA generates an ECDSA P-256 private key. Used by workloads
-	// whose certificates are consumed by systems that accept neither Ed25519
-	// nor RSA-only paths and require ECDSA, such as AWS IAM Roles Anywhere.
-	KeyAlgorithmECDSA
-)
+// renewalDivisor represents the divisor for calculating renewal time.
+// A value of 2 means renewal at 50% of the validity period.
+const renewalDivisor = 2
 
 // SVIDResponse represents the response from the SVID request function,
 // containing both X.509 certificates and JWT tokens (base and per-audience).
 type SVIDResponse struct {
 	X509Certificates []*x509.Certificate
-	JWT              *string //nolint:gosec
+	JWT              *string
 	PerAudienceJWT   map[string]string
 }
 
@@ -114,7 +84,7 @@ type Options struct {
 	TrustAnchors trustanchors.Interface
 
 	// KeyAlgorithm selects the algorithm used for the workload's private
-	// key. When nil, defaults to Ed25519.
+	// key. When nil, defaults to DefaultKeyAlgorithm.
 	KeyAlgorithm *KeyAlgorithm
 
 	// RequestJWTSVIDFn is used by the JWTSVIDMinter to mint JWT SVIDs on
@@ -154,7 +124,7 @@ func New(opts Options) *SPIFFE {
 		})
 	}
 
-	keyAlg := KeyAlgorithmEd25519
+	keyAlg := DefaultKeyAlgorithm
 	if opts.KeyAlgorithm != nil {
 		keyAlg = *opts.KeyAlgorithm
 	}
@@ -300,7 +270,7 @@ func (s *SPIFFE) runRotation(ctx context.Context) {
 
 // Returns both X.509 SVID and JWT SVID (if available).
 func (s *SPIFFE) fetchIdentity(ctx context.Context) (*Identity, error) {
-	key, err := generatePrivateKey(s.keyAlgorithm)
+	key, err := GenerateKey(s.keyAlgorithm)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate private key: %w", err)
 	}
@@ -400,26 +370,6 @@ func (s *SPIFFE) fetchIdentity(ctx context.Context) (*Identity, error) {
 	}
 
 	return identity, nil
-}
-
-// generatePrivateKey returns a freshly generated private key for the
-// configured algorithm.
-func generatePrivateKey(alg KeyAlgorithm) (crypto.Signer, error) {
-	switch alg {
-	case KeyAlgorithmRSA:
-		return rsa.GenerateKey(rand.Reader, rsaKeyBits)
-	case KeyAlgorithmECDSA:
-		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	case KeyAlgorithmEd25519:
-		_, key, err := ed25519.GenerateKey(rand.Reader)
-		if err != nil {
-			return nil, err
-		}
-
-		return key, nil
-	default:
-		return nil, fmt.Errorf("unsupported key algorithm: %d", alg)
-	}
 }
 
 // renewalTime is 50% through the certificate validity period.

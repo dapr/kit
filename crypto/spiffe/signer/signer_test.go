@@ -18,6 +18,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -277,6 +278,73 @@ func TestSignAndVerify_RSA(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func generateMLDSACert(t *testing.T, params mldsa.Parameters) (*x509.Certificate, *mldsa.PrivateKey) {
+	t.Helper()
+
+	priv, err := mldsa.GenerateKey(params)
+	require.NoError(t, err)
+	spiffeURL, err := url.Parse("spiffe://example.org/ns/default/app-d")
+	require.NoError(t, err)
+
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "test-" + params.String()},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		URIs:         []*url.URL{spiffeURL},
+	}
+
+	certDER, err := x509.CreateCertificate(rand.Reader, template, template, priv.Public(), priv)
+	require.NoError(t, err)
+	cert, err := x509.ParseCertificate(certDER)
+	require.NoError(t, err)
+
+	return cert, priv
+}
+
+func TestSignAndVerify_MLDSA(t *testing.T) {
+	t.Parallel()
+
+	for _, params := range []mldsa.Parameters{mldsa.MLDSA65(), mldsa.MLDSA87()} {
+		t.Run(params.String(), func(t *testing.T) {
+			t.Parallel()
+			cert, priv := generateMLDSACert(t, params)
+			s := New(newSVIDSource(cert, priv), nil)
+
+			digest := testDigest("test digest")
+			sig, certChain, err := s.Sign(digest)
+			require.NoError(t, err)
+			assert.Len(t, sig, params.SignatureSize())
+
+			// Pure ML-DSA over the 32-byte digest with an empty context, so
+			// any FIPS 204 verifier can check it.
+			require.NoError(t, mldsa.Verify(priv.PublicKey(), digest, sig, nil))
+			require.NoError(t, s.VerifySignature(digest, sig, certChain))
+
+			require.Error(t, s.VerifySignature(testDigest("tampered"), sig, certChain))
+			sig[0] ^= 0xff
+			require.Error(t, s.VerifySignature(digest, sig, certChain))
+		})
+	}
+}
+
+// ML-DSA-44 has no signature algorithm identifier, so it is refused for both
+// signing and verification.
+func TestMLDSA44Unsupported(t *testing.T) {
+	t.Parallel()
+
+	cert, priv := generateMLDSACert(t, mldsa.MLDSA44())
+	s := New(newSVIDSource(cert, priv), nil)
+
+	_, _, err := s.Sign(testDigest("test digest"))
+	require.ErrorContains(t, err, "unsupported ML-DSA parameter set: ML-DSA-44")
+
+	digest := testDigest("test digest")
+	sig, err := priv.Sign(nil, digest, nil)
+	require.NoError(t, err)
+	require.ErrorContains(t, s.VerifySignature(digest, sig, cert.Raw), "unsupported ML-DSA parameter set: ML-DSA-44")
+}
+
 func TestVerify_TamperedDigest(t *testing.T) {
 	t.Parallel()
 	_, cert, priv := generateEd25519Cert(t)
@@ -507,6 +575,18 @@ func TestSignAndVerify_RoundTrip_AllKeyTypes(t *testing.T) {
 				return cert, priv
 			},
 		},
+		{
+			name: "mldsa65",
+			certGen: func(t *testing.T) (*x509.Certificate, crypto.Signer) {
+				return generateMLDSACert(t, mldsa.MLDSA65())
+			},
+		},
+		{
+			name: "mldsa87",
+			certGen: func(t *testing.T) (*x509.Certificate, crypto.Signer) {
+				return generateMLDSACert(t, mldsa.MLDSA87())
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -526,4 +606,36 @@ func TestSignAndVerify_RoundTrip_AllKeyTypes(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestAlgorithmOf(t *testing.T) {
+	_, edCert, _ := generateEd25519Cert(t)
+	_, ecCert, _ := generateECDSACert(t)
+	_, rsaCert, _ := generateRSACert(t)
+	ml65Cert, _ := generateMLDSACert(t, mldsa.MLDSA65())
+	ml87Cert, _ := generateMLDSACert(t, mldsa.MLDSA87())
+
+	for name, tc := range map[string]struct {
+		pub crypto.PublicKey
+		exp Algorithm
+	}{
+		"ed25519": {edCert.PublicKey, AlgorithmEd25519},
+		"ecdsa":   {ecCert.PublicKey, AlgorithmECDSASHA256ASN1},
+		"rsa":     {rsaCert.PublicKey, AlgorithmRSAPKCS1v15SHA256},
+		"mldsa65": {ml65Cert.PublicKey, AlgorithmMLDSA65},
+		"mldsa87": {ml87Cert.PublicKey, AlgorithmMLDSA87},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := AlgorithmOf(tc.pub)
+			require.NoError(t, err)
+			assert.Equal(t, tc.exp, got)
+		})
+	}
+
+	_, err := AlgorithmOf("not a key")
+	require.Error(t, err)
+
+	ml44Cert, _ := generateMLDSACert(t, mldsa.MLDSA44())
+	_, err = AlgorithmOf(ml44Cert.PublicKey)
+	require.ErrorContains(t, err, "unsupported ML-DSA parameter set: ML-DSA-44")
 }

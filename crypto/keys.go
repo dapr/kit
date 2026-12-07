@@ -51,7 +51,29 @@ func SerializeKey(key jwk.Key) ([]byte, error) {
 // ParseKey takes a byte slice and returns a key (public, private, symmetric) after determining its type.
 // It supports keys represented as JWKs, PEM-encoded (PKCS#8, PKCS#1 or PKIX) or as raw bytes (optionally base64-encoded).
 // The parameter contentType is optional and it can contain a mime type.
+// Hybrid KEM keys are accepted only as PEM blocks with the labels "<algorithm> PRIVATE KEY" and "<algorithm> PUBLIC KEY" (see GenerateKEMKey).
 func ParseKey(raw []byte, contentType string) (jwk.Key, error) {
+	// PEM is detected from the content: skip the whitespace that often precedes it in files and secrets.
+	// Other keys are left untouched, because a raw symmetric key may start with bytes that look like whitespace.
+	trimmed := bytes.TrimLeft(raw, " \t\r\n")
+	if bytes.HasPrefix(trimmed, []byte("-----")) {
+		raw = trimmed
+	}
+
+	key, ok, err := parseKEMKeyPEM(raw)
+	if ok {
+		return key, err
+	}
+
+	key, err = parseKey(raw, contentType)
+	if err == nil && KEMKeyAlgorithm(key) != "" {
+		return nil, errors.New("keys for KEM algorithms must be PEM-encoded")
+	}
+
+	return key, err
+}
+
+func parseKey(raw []byte, contentType string) (jwk.Key, error) {
 	l := len(raw)
 	if l == 0 {
 		return nil, errors.New("key is empty")
@@ -69,7 +91,7 @@ func ParseKey(raw []byte, contentType string) (jwk.Key, error) {
 	switch {
 	case raw[0] == '{' && l != 16 && l != 24 && l != 32: // Assume it's a JWK unless the length is 16, 24, or 32 bytes
 		return jwk.ParseKey(raw)
-	case len(raw) > 10 && string(raw[0:5]) == ("-----"): // Assume it's something PEM-encoded
+	case len(raw) > 10 && string(raw[0:5]) == "-----": // Assume it's something PEM-encoded
 		return jwk.ParseKey(raw, jwk.WithPEM(true))
 	default: // Assume a symmetric key
 		return parseSymmetricKey(raw)

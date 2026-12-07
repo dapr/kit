@@ -31,6 +31,8 @@ var (
 	ErrInvalidPlaintextLength = errors.New("invalid plaintext length")
 	// ErrInvalidCiphertextLength is returned when the ciphertext's length is invalid.
 	ErrInvalidCiphertextLength = errors.New("invalid ciphertext length")
+	// ErrUnsupportedAssociatedData is returned when associated data is passed to an algorithm that cannot authenticate it.
+	ErrUnsupportedAssociatedData = errors.New("associated data is not supported by this algorithm")
 )
 
 // Algorithms
@@ -61,8 +63,8 @@ const (
 	Algorithm_ECDH_ES_A128KW = "ECDH-ES+A128KW" // Encryption: ECDH-ES + AES key wrap, 128-bit key
 	Algorithm_ECDH_ES_A192KW = "ECDH-ES+A192KW" // Encryption: ECDH-ES + AES key wrap, 192-bit key
 	Algorithm_ECDH_ES_A256KW = "ECDH-ES+A256KW" // Encryption: ECDH-ES + AES key wrap, 256-bit key
-	Algorithm_RSA1_5         = "RSA1_5"         // Encryption: RSA-PKCS1v1.5
-	Algorithm_RSA_OAEP       = "RSA-OAEP"       // Encryption: RSA-OAEP with SHA1 hash
+	Algorithm_RSA1_5         = "RSA1_5"         // Encryption: RSA-PKCS1v1.5 (deprecated)
+	Algorithm_RSA_OAEP       = "RSA-OAEP"       // Encryption: RSA-OAEP with SHA1 hash (legacy: prefer RSA-OAEP-256)
 	Algorithm_RSA_OAEP_256   = "RSA-OAEP-256"   // Encryption: RSA-OAEP with SHA256 hash
 	Algorithm_RSA_OAEP_384   = "RSA-OAEP-384"   // Encryption: RSA-OAEP with SHA384 hash
 	Algorithm_RSA_OAEP_512   = "RSA-OAEP-512"   // Encryption: RSA-OAEP with SHA512 hash

@@ -15,11 +15,15 @@ package pem
 
 import (
 	"crypto"
+	"crypto/ecdh"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/x509"
+	"encoding/pem"
 	"strings"
 	"testing"
 )
@@ -40,12 +44,30 @@ func TestEncodePrivateKey(t *testing.T) {
 		t.Fatalf("failed to generate Ed25519 key: %v", err)
 	}
 
+	mldsa65Key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatalf("failed to generate ML-DSA-65 key: %v", err)
+	}
+
+	mldsa87Key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatalf("failed to generate ML-DSA-87 key: %v", err)
+	}
+
 	tests := []struct {
 		name      string
 		key       any
 		wantErr   bool
 		errSubstr string
 	}{
+		{
+			name: "ML-DSA-65",
+			key:  mldsa65Key,
+		},
+		{
+			name: "ML-DSA-87",
+			key:  mldsa87Key,
+		},
 		{
 			name: "ECDSA P-256",
 			key:  ecKey,
@@ -62,7 +84,7 @@ func TestEncodePrivateKey(t *testing.T) {
 			name:      "unsupported type",
 			key:       "not a key",
 			wantErr:   true,
-			errSubstr: "unsupported key type",
+			errSubstr: "unknown key type",
 		},
 	}
 
@@ -101,38 +123,94 @@ func TestEncodePrivateKey(t *testing.T) {
 	}
 }
 
+func TestDecodePEMPrivateKeyNotSigner(t *testing.T) {
+	x25519Key, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatalf("failed to generate X25519 key: %v", err)
+	}
+
+	der, err := x509.MarshalPKCS8PrivateKey(x25519Key)
+	if err != nil {
+		t.Fatalf("failed to marshal X25519 key: %v", err)
+	}
+
+	key, err := DecodePEMPrivateKey(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	if err == nil {
+		t.Fatalf("expected error, got key of type %T", key)
+	}
+
+	if !strings.Contains(err.Error(), "not a signing key") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
 // keysEqual compares the original key with the decoded signer using
-// each key type's Equal method.
+// the key type's Equal method.
 func keysEqual(t *testing.T, original any, decoded crypto.Signer) bool {
 	t.Helper()
 
-	switch orig := original.(type) {
-	case *ecdsa.PrivateKey:
-		d, ok := decoded.(*ecdsa.PrivateKey)
-		if !ok {
-			t.Errorf("decoded key type %T, want *ecdsa.PrivateKey", decoded)
-			return false
-		}
-
-		return orig.Equal(d)
-	case *rsa.PrivateKey:
-		d, ok := decoded.(*rsa.PrivateKey)
-		if !ok {
-			t.Errorf("decoded key type %T, want *rsa.PrivateKey", decoded)
-			return false
-		}
-
-		return orig.Equal(d)
-	case ed25519.PrivateKey:
-		d, ok := decoded.(ed25519.PrivateKey)
-		if !ok {
-			t.Errorf("decoded key type %T, want ed25519.PrivateKey", decoded)
-			return false
-		}
-
-		return orig.Equal(d)
-	default:
+	orig, ok := original.(interface {
+		Equal(x crypto.PrivateKey) bool
+	})
+	if !ok {
 		t.Errorf("unknown key type %T", original)
 		return false
+	}
+
+	return orig.Equal(decoded)
+}
+
+func TestPublicKeysEqual(t *testing.T) {
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mldsa65Key, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mldsa65Other, err := mldsa.GenerateKey(mldsa.MLDSA65())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mldsa87Key, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	keys := []crypto.PublicKey{
+		ecKey.Public(), rsaKey.Public(), edPub,
+		mldsa65Key.Public(), mldsa65Other.Public(), mldsa87Key.Public(),
+	}
+
+	for i, a := range keys {
+		for j, b := range keys {
+			equal, eqErr := PublicKeysEqual(a, b)
+			if eqErr != nil {
+				t.Fatalf("unexpected error comparing %T and %T: %v", a, b, eqErr)
+			}
+
+			if equal != (i == j) {
+				t.Fatalf("PublicKeysEqual(%T [%d], %T [%d]) = %v", a, i, b, j, equal)
+			}
+		}
+	}
+
+	_, err = PublicKeysEqual("not a key", edPub)
+	if err == nil {
+		t.Fatal("expected error for a non-key type")
 	}
 }

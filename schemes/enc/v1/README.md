@@ -17,11 +17,21 @@ The FK is wrapped using a key stored in a key vault (**Key Encryption Key (KEK)*
 		- Because the File Key is 256-bit long, only 256-bit wrapping keys can be used
 	- AES-CBC with keys 128-bit, 192-bit, and 256-bit: `A128CBC-NOPAD`, `A192CBC-NOPAD`, `A256CBC-NOPAD`
 		- These don't use PKCS#7 padding because the File Key is 256-bit so it's a multiple of the AES block size.
+		- `A128CBC`, `A192CBC`, `A256CBC` are accepted as aliases of the names above. They never enable padding.
+		- The IV is 16 zero bytes. The manifest has no field for an IV, and a fixed one is acceptable because the plaintext is always a single-use, random File Key.
 - For RSA keys:
     - RSA OAEP with SHA-256: `RSA-OAEP-256`
 		- Dapr doesn't impose limitations on the size of the key, and any key bigger than 1024 bits should work; however, 4096-bit keys are strongly recommended.
+- For post-quantum hybrid KEM keys:
+    - HPKE ([RFC 9180](https://www.rfc-editor.org/rfc/rfc9180.html)) in base mode, with the hybrid KEMs defined in [draft-ietf-hpke-pq](https://datatracker.ietf.org/doc/draft-ietf-hpke-pq/). These protect the File Key against an attacker who records ciphertexts today and gets a quantum computer later.
+		- `MLKEM768-X25519`: KEM MLKEM768-X25519, also known as X-Wing (`0x647a`), KDF HKDF-SHA256 (`0x0001`), AEAD AES-256-GCM (`0x0002`)
+		- `MLKEM1024-P384`: KEM MLKEM1024-P384 (`0x0051`), KDF HKDF-SHA384 (`0x0002`), AEAD AES-256-GCM (`0x0002`)
+		- The HPKE `info` parameter is the ASCII string `dapr.io/crypto/kem/v1` and the `aad` is empty.
+		- The WFK is the HPKE encapsulated key followed by the AEAD ciphertext of the File Key (including the tag): 1,168 bytes for `MLKEM768-X25519` and 1,713 bytes for `MLKEM1024-P384`.
 
 > Other key wrapping algorithms can be implemented in the future.
+>
+> A reader that does not know the ID of the key wrapping algorithm in the manifest must reject the document as having an invalid manifest.
 
 ## Ciphertext format
 
@@ -70,6 +80,8 @@ type Manifest struct {
 	// 0x03 = A192CBC-NOPAD
 	// 0x04 = A256CBC-NOPAD
 	// 0x05 = RSA-OAEP-256
+	// 0x06 = MLKEM768-X25519
+	// 0x07 = MLKEM1024-P384
 	KeyWrappingAlgorithm int `json:"kw"`
 	// The Wrapped File Key
 	WFK []byte `json:"wfk"`

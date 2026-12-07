@@ -34,6 +34,10 @@ const (
 	errStringFormat = "api error: code = %s desc = %s"
 
 	typeGoogleAPI = "type.googleapis.com/"
+
+	// Keys of the JSON form of an error detail.
+	keyType        = "@type"
+	keyDescription = "description"
 )
 
 var log = logger.NewLogger("dapr.kit")
@@ -142,8 +146,7 @@ func FromError(err error) (*Error, bool) {
 		return nil, false
 	}
 
-	var kitErr *Error
-	if errors.As(err, &kitErr) {
+	if kitErr, ok := errors.AsType[*Error](err); ok {
 		return kitErr, true
 	}
 
@@ -231,7 +234,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.ErrorInfo:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":    typeGoogleAPI + desc.FullName(),
+			keyType:    typeGoogleAPI + desc.FullName(),
 			"reason":   typedDetail.GetReason(),
 			"domain":   typedDetail.GetDomain(),
 			"metadata": typedDetail.GetMetadata(),
@@ -247,7 +250,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.RetryInfo:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":       typeGoogleAPI + desc.FullName(),
+			keyType:       typeGoogleAPI + desc.FullName(),
 			"retry_delay": typedDetail.GetRetryDelay(),
 		}
 
@@ -255,7 +258,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.DebugInfo:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":         typeGoogleAPI + desc.FullName(),
+			keyType:         typeGoogleAPI + desc.FullName(),
 			"stack_entries": typedDetail.GetStackEntries(),
 			"detail":        typedDetail.GetDetail(),
 		}
@@ -264,7 +267,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.QuotaFailure:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":      typeGoogleAPI + desc.FullName(),
+			keyType:      typeGoogleAPI + desc.FullName(),
 			"violations": typedDetail.GetViolations(),
 		}
 
@@ -272,7 +275,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.PreconditionFailure:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":      typeGoogleAPI + desc.FullName(),
+			keyType:      typeGoogleAPI + desc.FullName(),
 			"violations": typedDetail.GetViolations(),
 		}
 
@@ -280,7 +283,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.BadRequest:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":            typeGoogleAPI + desc.FullName(),
+			keyType:            typeGoogleAPI + desc.FullName(),
 			"field_violations": typedDetail.GetFieldViolations(),
 		}
 
@@ -288,7 +291,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.RequestInfo:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":        typeGoogleAPI + desc.FullName(),
+			keyType:        typeGoogleAPI + desc.FullName(),
 			"request_id":   typedDetail.GetRequestId(),
 			"serving_data": typedDetail.GetServingData(),
 		}
@@ -297,18 +300,18 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.ResourceInfo:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":         typeGoogleAPI + desc.FullName(),
+			keyType:         typeGoogleAPI + desc.FullName(),
 			"resource_type": typedDetail.GetResourceType(),
 			"resource_name": typedDetail.GetResourceName(),
 			"owner":         typedDetail.GetOwner(),
-			"description":   typedDetail.GetDescription(),
+			keyDescription:  typedDetail.GetDescription(),
 		}
 
 		return detailMap, ""
 	case *errdetails.Help:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type": typeGoogleAPI + desc.FullName(),
+			keyType: typeGoogleAPI + desc.FullName(),
 			"links": typedDetail.GetLinks(),
 		}
 
@@ -316,7 +319,7 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.LocalizedMessage:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":   typeGoogleAPI + desc.FullName(),
+			keyType:   typeGoogleAPI + desc.FullName(),
 			"locale":  typedDetail.GetLocale(),
 			"message": typedDetail.GetMessage(),
 		}
@@ -325,37 +328,37 @@ func convertErrorDetails(detail any, e Error) (map[string]any, string) {
 	case *errdetails.QuotaFailure_Violation:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":       typeGoogleAPI + desc.FullName(),
-			"subject":     typedDetail.GetSubject(),
-			"description": typedDetail.GetDescription(),
+			keyType:        typeGoogleAPI + desc.FullName(),
+			"subject":      typedDetail.GetSubject(),
+			keyDescription: typedDetail.GetDescription(),
 		}
 
 		return detailMap, ""
 	case *errdetails.PreconditionFailure_Violation:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":       typeGoogleAPI + desc.FullName(),
-			"subject":     typedDetail.GetSubject(),
-			"description": typedDetail.GetDescription(),
-			"type":        typedDetail.GetType(),
+			keyType:        typeGoogleAPI + desc.FullName(),
+			"subject":      typedDetail.GetSubject(),
+			keyDescription: typedDetail.GetDescription(),
+			"type":         typedDetail.GetType(),
 		}
 
 		return detailMap, ""
 	case *errdetails.BadRequest_FieldViolation:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":       typeGoogleAPI + desc.FullName(),
-			"field":       typedDetail.GetField(),
-			"description": typedDetail.GetDescription(),
+			keyType:        typeGoogleAPI + desc.FullName(),
+			"field":        typedDetail.GetField(),
+			keyDescription: typedDetail.GetDescription(),
 		}
 
 		return detailMap, ""
 	case *errdetails.Help_Link:
 		desc := typedDetail.ProtoReflect().Descriptor()
 		detailMap := map[string]any{
-			"@type":       typeGoogleAPI + desc.FullName(),
-			"description": typedDetail.GetDescription(),
-			"url":         typedDetail.GetUrl(),
+			keyType:        typeGoogleAPI + desc.FullName(),
+			keyDescription: typedDetail.GetDescription(),
+			"url":          typedDetail.GetUrl(),
 		}
 
 		return detailMap, ""

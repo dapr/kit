@@ -17,6 +17,7 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -177,6 +178,48 @@ func (s *Signer) currentSVIDChain(op string) (*x509svid.SVID, []byte, error) {
 	return svid, certChainDER, nil
 }
 
+// Algorithm identifies how signWithKey and verifyWithKey use a key.
+type Algorithm string
+
+const (
+	// AlgorithmEd25519 is pure Ed25519 over the digest.
+	AlgorithmEd25519 Algorithm = "Ed25519"
+	// AlgorithmECDSASHA256ASN1 is ECDSA over the digest, ASN.1 DER encoded.
+	AlgorithmECDSASHA256ASN1 Algorithm = "ECDSA-SHA256-ASN1"
+	// AlgorithmRSAPKCS1v15SHA256 is RSA PKCS#1 v1.5 with the digest as the
+	// SHA-256 hash.
+	AlgorithmRSAPKCS1v15SHA256 Algorithm = "RSA-PKCS1v15-SHA256"
+	// AlgorithmMLDSA65 is pure ML-DSA-65 (FIPS 204) with the digest as the
+	// message and an empty context string.
+	AlgorithmMLDSA65 Algorithm = "ML-DSA-65"
+	// AlgorithmMLDSA87 is AlgorithmMLDSA65 with the ML-DSA-87 parameter set.
+	AlgorithmMLDSA87 Algorithm = "ML-DSA-87"
+)
+
+// AlgorithmOf returns the algorithm that Sign and VerifySignature use for a
+// key of the given public key type. ML-DSA-44 keys are not supported.
+func AlgorithmOf(pubKey crypto.PublicKey) (Algorithm, error) {
+	switch k := pubKey.(type) {
+	case ed25519.PublicKey:
+		return AlgorithmEd25519, nil
+	case *ecdsa.PublicKey:
+		return AlgorithmECDSASHA256ASN1, nil
+	case *rsa.PublicKey:
+		return AlgorithmRSAPKCS1v15SHA256, nil
+	case *mldsa.PublicKey:
+		switch k.Parameters() {
+		case mldsa.MLDSA65():
+			return AlgorithmMLDSA65, nil
+		case mldsa.MLDSA87():
+			return AlgorithmMLDSA87, nil
+		default:
+			return "", fmt.Errorf("unsupported ML-DSA parameter set: %s", k.Parameters())
+		}
+	default:
+		return "", fmt.Errorf("unsupported public key type: %T", pubKey)
+	}
+}
+
 // signWithKey signs the given digest with the private key.
 func signWithKey(key crypto.Signer, digest []byte) ([]byte, error) {
 	switch k := key.(type) {
@@ -186,6 +229,13 @@ func signWithKey(key crypto.Signer, digest []byte) ([]byte, error) {
 		return ecdsa.SignASN1(rand.Reader, k, digest)
 	case *rsa.PrivateKey:
 		return rsa.SignPKCS1v15(rand.Reader, k, crypto.SHA256, digest)
+	case *mldsa.PrivateKey:
+		_, err := AlgorithmOf(k.PublicKey())
+		if err != nil {
+			return nil, err
+		}
+
+		return k.Sign(nil, digest, nil)
 	default:
 		return nil, fmt.Errorf("unsupported key type: %T", key)
 	}
@@ -208,6 +258,13 @@ func verifyWithKey(pubKey crypto.PublicKey, digest, sig []byte) error {
 		return nil
 	case *rsa.PublicKey:
 		return rsa.VerifyPKCS1v15(k, crypto.SHA256, digest, sig)
+	case *mldsa.PublicKey:
+		_, err := AlgorithmOf(k)
+		if err != nil {
+			return err
+		}
+
+		return mldsa.Verify(k, digest, sig, nil)
 	default:
 		return fmt.Errorf("unsupported public key type: %T", pubKey)
 	}
