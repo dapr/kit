@@ -31,7 +31,7 @@ func GetDurationWithRange(envVar string, defaultValue, min, max time.Duration) (
 
 	val, err := time.ParseDuration(v)
 	if err != nil {
-		return defaultValue, fmt.Errorf("invalid time.Duration value %s for the %s env variable: %w", val, envVar, err)
+		return defaultValue, fmt.Errorf("invalid time.Duration value %s for the %s env variable: %w", v, envVar, err)
 	}
 
 	if val < min || val > max {
