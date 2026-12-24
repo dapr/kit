@@ -33,7 +33,7 @@ func TestGetIntWithRangeWrongValues(t *testing.T) {
 			"0.5",
 			time.Second,
 			2 * time.Second,
-			"invalid time.Duration value 0s for the MY_ENV env variable",
+			"invalid time.Duration value 0.5 for the MY_ENV env variable",
 		},
 		{
 			"should error if value is lower than 1s",
