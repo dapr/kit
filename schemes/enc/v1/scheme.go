@@ -351,6 +351,8 @@ func processSegments(in io.Reader, out *io.PipeWriter, processFn processSegmentF
 	_ = out.Close()
 }
 
+// Reads the header from the input stream, and replaces the stream with one that starts right after the header
+// The returned slices are copies, because the buffer they are read into goes back to the pool
 func readHeader(in *io.Reader) (manifest []byte, mac []byte, err error) {
 	// Get a buffer from the pool
 	buf := BufPool.Get().(*[]byte)
@@ -399,10 +401,10 @@ func readHeader(in *io.Reader) (manifest []byte, mac []byte, err error) {
 				}
 			case 1:
 				// Second line is the manifest
-				manifest = line
+				manifest = bytes.Clone(line)
 			case 2:
 				// Third line is the MAC
-				mac = line
+				mac = bytes.Clone(line)
 			}
 
 			newlines++

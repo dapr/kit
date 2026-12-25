@@ -901,6 +901,38 @@ func TestCloseBeforeEOF(t *testing.T) {
 	})
 }
 
+// Decrypt verifies the header after UnwrapKeyFn returns. Other operations can use the pooled buffers in the meantime.
+func TestDecryptWithReusedBuffer(t *testing.T) {
+	message := []byte("hello world")
+
+	enc, err := Encrypt(bytes.NewReader(message), EncryptOptions{
+		WrapKeyFn: func(plaintextKey []byte, algorithm, keyName string, nonce []byte) ([]byte, []byte, error) {
+			return plaintextKey, nil, nil
+		},
+		KeyName:   "mykey",
+		Algorithm: KeyAlgorithmAES,
+	})
+	require.NoError(t, err)
+
+	encData, err := io.ReadAll(enc)
+	require.NoError(t, err)
+
+	dec, err := Decrypt(bytes.NewReader(encData), DecryptOptions{
+		UnwrapKeyFn: func(wrappedKey []byte, algorithm, keyName string, nonce, tag []byte) ([]byte, error) {
+			buf := BufPool.Get().(*[]byte)
+			clear(*buf)
+			BufPool.Put(buf)
+
+			return wrappedKey, nil
+		},
+	})
+	require.NoError(t, err)
+
+	decData, err := io.ReadAll(dec)
+	require.NoError(t, err)
+	require.Equal(t, message, decData)
+}
+
 func TestReplaceReader(t *testing.T) {
 	const message = "Ho sceso, dandoti il braccio, almeno un milione di scale e ora che non ci sei è il vuoto ad ogni gradino."
 
